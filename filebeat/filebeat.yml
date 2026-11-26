@@ -1,0 +1,20 @@
+filebeat.inputs:
+  - type: filestream
+    id: soc-events-input
+    enabled: true
+    paths:
+      - /usr/share/filebeat/events/*.jsonl
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          expand_keys: true
+          add_error_key: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  api_key: "${FILEBEAT_API_KEY}"
+  index: "soc-events-%{+yyyy.MM.dd}"
+
+setup.ilm.enabled: false
+setup.template.enabled: false

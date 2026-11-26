@@ -1,0 +1,1 @@
+{"@timestamp":"2026-11-07T17:00:00Z","ecs":{"version":"8.17.0"},"event":{"kind":"event","category":["authentication"],"type":["start"],"action":"ssh_login","outcome":"failure","id":"teste-timestamp-001"},"source":{"ip":"192.0.2.20"},"user":{"name":"teste_timestamp"},"host":{"name":"soc-lab-test"},"message":"Timestamp preservation test"}

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+events/*.jsonl
+simulator/runs/history.json
+simulator/runs/*.tmp
+
+filebeat-data-backup/
+*:Zone.Identifier

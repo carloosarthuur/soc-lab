@@ -1,0 +1,1 @@
+{"@timestamp":"2026-11-07T18:10:00Z","ecs":{"version":"8.17.0"},"event":{"kind":"event","category":["authentication"],"type":["start"],"action":"ssh_login","outcome":"failure","dataset":"soc.authentication","provider":"sshd"},"source":{"ip":"192.0.2.10"},"user":{"name":"admin"},"host":{"name":"soc-lab-test"},"message":"Failed SSH login for user admin from 192.0.2.10"}
