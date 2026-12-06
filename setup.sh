@@ -15,6 +15,11 @@
 #
 # Nenhum segredo é exibido na tela nem passado como argumento de comando.
 
+if [[ "${1:-}" == --teams ]]; then
+  shift
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/provision-teams.sh" "$@"
+fi
+
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
