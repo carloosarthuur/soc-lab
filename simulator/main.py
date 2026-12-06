@@ -6,6 +6,7 @@ from threading import Thread
 
 from simulator.core.run_manager import RunManager
 from simulator.scenarios.brute_force import SCENARIO
+from simulator.scenarios.interaction_demo import SCENARIO as DEMO_SCENARIO
 
 from pathlib import Path
 from dotenv import load_dotenv
@@ -16,13 +17,14 @@ def administrative_menu(manager):
         print("1. Iniciar cenário de força bruta")
         print("2. Consultar estado da Run")
         print("3. Interromper Run")
+        print("4. Inicar diagnostico de interação")
         print("0. Sair")
         option = input("Escolha uma opção: ").strip()
         if option == "0":
             return
-        if option == "1":
+        if option in ("1", "4"):
             try:
-                manager.start(SCENARIO)
+                manager.start(SCENARIO if option =="1" else DEMO_SCENARIO)
             except Exception as error:
                 print(f"Não foi possível iniciar: {error}")
         elif option == "2":
