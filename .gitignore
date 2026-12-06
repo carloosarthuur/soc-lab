@@ -13,3 +13,6 @@ simulator/runs/*.tmp
 
 filebeat-data-backup/
 *:Zone.Identifier
+
+# Dados privados das equipes (não versionar)
+/instances/

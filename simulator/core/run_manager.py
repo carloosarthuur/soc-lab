@@ -4,6 +4,9 @@ from simulator.core.scenario import SimulationScenario
 from simulator.core.flow_controller import FlowController
 from simulator.core.engine import run_flow
 
+from functools import partial
+from pathlib import Path
+from simulator.services.event_writer import write_event
 from threading import Event, Thread, Lock
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -18,7 +21,7 @@ def current_timestamp():
 class RunManager:
     """Gerencia o ciclo de vida de uma run."""
 
-    def __init__(self):
+    def __init__(self, instance_dir=None):
         self.evaluator = Evaluator()
         self.stop_event = None
         self.result_event = None
@@ -27,7 +30,17 @@ class RunManager:
 
         self.status = "idle"
         self.run_info = None
-        self.runs = load_runs()
+        self._load_runs = lambda: load_runs()
+        self._save_runs = lambda runs: save_runs(runs)
+        self._event_sink = None
+        if instance_dir is not None:
+            directory = Path(instance_dir).resolve()
+            history = directory / "runs" / "history.json"
+            events = directory / "events" / "simulated_events.jsonl"
+            self._load_runs = partial(load_runs, path=history)
+            self._save_runs = partial(save_runs, path=history)
+            self._event_sink = partial(write_event, path=events)
+        self.runs = self._load_runs()
 
         self.flow_controller = None
         self.flow_started_event = None
@@ -67,7 +80,7 @@ class RunManager:
 
             self.runs[self.run_info["run_id"]] = self.run_info.copy()
             try:
-                save_runs(self.runs)
+                self._save_runs(self.runs)
             except Exception:
                 self.runs.pop(self.run_info["run_id"], None)
                 self.run_info["status"] = self.status = "error"
@@ -85,7 +98,7 @@ class RunManager:
                 self.run_info["status"] = self.status = "error"
                 self.run_info["finished_at"] = current_timestamp()
                 self.runs[self.run_info["run_id"]] = self.run_info.copy()
-                save_runs(self.runs)
+                self._save_runs(self.runs)
                 raise
 
             print(f"Run iniciada: {self.run_info['run_id']}")
@@ -184,10 +197,12 @@ class RunManager:
                     flow_started_event = self.flow_started_event
                     flow_finished_event = self.flow_finished_event
 
-                execution_result = run_flow(
-                    flow, self.stop_event, flow_stop_event, self.lock,
-                    flow_started_event, flow_finished_event
-                )
+                args = (flow, self.stop_event, flow_stop_event, self.lock,
+                        flow_started_event, flow_finished_event)
+                if self._event_sink is None:
+                    execution_result = run_flow(*args)
+                else:
+                    execution_result = run_flow(*args, event_sink=self._event_sink)
 
                 with self.lock:
                     if self.stop_event.is_set() or execution_result == "stopped":
@@ -226,7 +241,7 @@ class RunManager:
                 self.run_info["finished_at"] = current_timestamp()
                 self.runs[self.run_info["run_id"]] = self.run_info.copy()
                 try:
-                    save_runs(self.runs)
+                    self._save_runs(self.runs)
                 except Exception as error:
                     self.run_info["status"] = self.status = "error"
                     self.runs[self.run_info["run_id"]] = self.run_info.copy()

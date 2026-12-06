@@ -7,11 +7,12 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 EVENTS_FILE = BASE_DIR / "events" / "simulated_events.jsonl"
 
 
-def write_event(event):
+def write_event(event, *, path=None):
     """Grava um evento no arquivo JSONL."""
 
-    EVENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    path = EVENTS_FILE if path is None else Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-    with EVENTS_FILE.open("a", encoding="utf-8") as file:
+    with path.open("a", encoding="utf-8") as file:
         file.write(json.dumps(event) + "\n")
         file.flush()

@@ -37,8 +37,8 @@ services:
     environment:
       - FILEBEAT_API_KEY=${FILEBEAT_API_KEY}
     volumes:
-      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
-      - ./events:/usr/share/filebeat/events:ro
+      - ${SOC_FILEBEAT_CONFIG:-./filebeat/filebeat.yml}:/usr/share/filebeat/filebeat.yml:ro
+      - ${SOC_EVENTS_DIR:-./events}:/usr/share/filebeat/events:ro
       - filebeat_data:/usr/share/filebeat/data
     mem_limit: ${FILEBEAT_MEMORY:-300m}
     restart: unless-stopped

@@ -79,7 +79,8 @@ def run_flow(
     flow_stop_event,
     lock,
     flow_started_event,
-    flow_finished_event
+    flow_finished_event,
+    event_sink=None
 ):
     """Executa os eventos de um fluxo com interrupção controlada."""
 
@@ -127,7 +128,7 @@ def run_flow(
                 return "interrupted"
 
             event = create_event(occurrence)
-            write_event(event)
+            (event_sink if event_sink is not None else write_event)(event)
 
             # O último evento e a conclusão são registrados
             # dentro do mesmo bloqueio.

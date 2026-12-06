@@ -1,5 +1,7 @@
 # SOC Lab
 
+**Instalação atual:** consulte [INSTANCES.md](INSTANCES.md) para provisionar equipes com código compartilhado e dados isolados. Os exemplos de caminhos e comandos Compose da instalação antiga abaixo se referem ao modo legado (`--legacy`).
+
 Laboratório didático de SOC. Um simulador em Python gera eventos de segurança em JSONL, o Filebeat os envia ao Elasticsearch e a investigação é feita no Kibana.
 
 ```

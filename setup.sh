@@ -2,8 +2,11 @@
 # setup.sh - prepara o .env e gera as credenciais do SOC Lab.
 #
 # Uso (na pasta raiz do projeto):
-#   bash setup.sh            # gera apenas o que estiver faltando ou inválido
-#   bash setup.sh --force    # gera credenciais novas mesmo que as atuais sejam válidas
+#   bash setup.sh                         # prepara e inicia a equipe 01
+#   bash setup.sh --teams 6               # prepara e inicia seis equipes
+#   bash setup.sh --teams 6 --prepare-only # somente prepara os diretórios
+#   bash setup.sh --legacy                # ambiente anterior na raiz
+#   bash setup.sh --force                 # renova credenciais da equipe 01
 #
 # O que faz:
 #   1. Cria o .env a partir do .env.example, se o .env não existir.
@@ -15,16 +18,32 @@
 #
 # Nenhum segredo é exibido na tela nem passado como argumento de comando.
 
-if [[ "${1:-}" == --teams ]]; then
-  shift
-  exec bash "$(dirname "${BASH_SOURCE[0]}")/provision-teams.sh" "$@"
-fi
-
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
-
+umask 077
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$root"
+case "${1:-}" in
+  --teams) shift; exec bash "$root/provision-teams.sh" "$@" ;;
+  --instance-internal)
+    unset team
+    shift
+    team="${1:-}"
+    [[ "$team" =~ ^(0[1-9]|[1-9][0-9])$ ]] || { echo 'Equipe inválida.' >&2; exit 1; }
+    shift
+    [[ ! -L "$root/instances" && ! -L "$root/instances/team-$team" && ! -L "$root/instances/team-$team/.env" && -f "$root/instances/team-$team/.env" ]] || { echo 'Equipe inválida ou não provisionada.' >&2; exit 1; }
+    cd "$root/instances/team-$team"
+    compose() { bash "$root/team-compose.sh" "$team" "$@"; }
+    ;;
+  --legacy)
+    unset team
+    shift
+    compose() { docker compose "$@"; }
+    ;;
+  *) exec bash "$root/provision-teams.sh" 1 "$@" ;;
+esac
 FORCE=0
-[ "${1:-}" = "--force" ] && FORCE=1
+if [[ "${1:-}" == --force ]]; then FORCE=1; shift; fi
+[[ $# -eq 0 ]] || { echo 'Argumentos inválidos.' >&2; exit 1; }
 
 info() { echo "==> $*"; }
 die()  { echo "ERRO: $*" >&2; exit 1; }
@@ -135,8 +154,9 @@ filebeat_key_ok() {
 
 # ---------------------------------------------------------------- 1. .env
 if [ ! -f .env ]; then
-  [ -f .env.example ] || die "não existe .env nem .env.example nesta pasta."
-  cp .env.example .env
+  [[ -z "${team:-}" ]] || die "Equipe não provisionada."
+  [ -f "$root/.env.example" ] || die "não existe .env.example."
+  cp "$root/.env.example" .env
   info ".env criado a partir do .env.example."
 fi
 chmod 600 .env
@@ -170,7 +190,7 @@ fi
 
 # ---------------------------------------------------------------- 3. Elasticsearch
 info "Subindo o Elasticsearch..."
-docker compose up -d elasticsearch >/dev/null
+compose up -d elasticsearch >/dev/null
 
 info "Aguardando o Elasticsearch responder (pode levar 1 a 2 minutos)..."
 ready=0
@@ -182,7 +202,7 @@ for _ in $(seq 1 60); do
   esac
   sleep 3
 done
-[ "$ready" -eq 1 ] || die "o Elasticsearch não respondeu a tempo. Veja: docker compose logs elasticsearch --tail 30"
+[ "$ready" -eq 1 ] || die "o Elasticsearch não respondeu a tempo. Consulte os logs do Elasticsearch da instância."
 
 # ---------------------------------------------------------------- 4. credenciais
 CHANGED=0
@@ -232,10 +252,10 @@ fi
 if [ "$CHANGED" -eq 1 ]; then
   info "Credenciais novas gravadas no .env (cópia anterior em .env.bak)."
   info "Recriando Kibana e Filebeat com as novas credenciais..."
-  docker compose up -d --force-recreate kibana filebeat >/dev/null
+  compose up -d --force-recreate kibana filebeat >/dev/null
 else
   info "Garantindo que todos os serviços estejam no ar..."
-  docker compose up -d >/dev/null
+  compose up -d >/dev/null
 fi
 
 echo
