@@ -137,6 +137,16 @@ if [ ! -f .env ]; then
 fi
 chmod 600 .env
 
+# ---------------------------------------------------------------- token da API
+SOC_ACTION_TOKEN="$(env_get SOC_ACTION_TOKEN)"
+
+if [ -z "$SOC_ACTION_TOKEN" ] || [ "$SOC_ACTION_TOKEN" = "CHANGE_ME" ]; then
+  SOC_ACTION_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  env_set SOC_ACTION_TOKEN "$SOC_ACTION_TOKEN"
+  info "SOC_ACTION_TOKEN gerado e gravado no .env."
+else
+  info "SOC_ACTION_TOKEN existente; mantendo."
+fi
 # ---------------------------------------------------------------- 2. senha do elastic
 ELASTIC_PASSWORD="$(env_get ELASTIC_PASSWORD)"
 if [ -z "$ELASTIC_PASSWORD" ] || [ "$ELASTIC_PASSWORD" = "CHANGE_ME" ]; then

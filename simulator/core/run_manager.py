@@ -261,3 +261,24 @@ class RunManager:
     def get_run_info(self):
         with self.lock:
             return self.run_info.copy() if self.run_info is not None else None
+
+
+    def get_public_status(self):
+        """Retorna um retrato consistente da janela de interação."""
+        with self.lock:
+            controller = self.flow_controller
+            accepting = bool(
+                self.status == "running"
+                and controller is not None
+                and controller.status == "running"
+                and not self.stop_event.is_set()
+                and self.flow_started_event.is_set()
+                and not self.flow_finished_event.is_set()
+                and controller.pending_flow_id is None
+            )
+            return {
+                "status": self.status,
+                "run_id": self.run_info["run_id"] if self.run_info else None,
+                "flow_id": controller.current_flow_id if accepting else None,
+                "accepting_actions": accepting,
+            }

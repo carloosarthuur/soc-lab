@@ -142,3 +142,34 @@ Este projeto é um laboratório local. A segurança do Elasticsearch está ligad
 ## Estado atual
 
 Estão prontos o simulador com o cenário de força bruta, a ingestão até o Kibana e os testes automatizados. O cenário usa avaliação manual e o simulador ainda não tem interface para o participante enviar respostas.
+
+## API REST (desenvolvimento)
+
+O terminal administrativo e a API de participante compartilham o mesmo
+RunManager no mesmo processo. Não execute outra instância na mesma pasta.
+A API não possui endpoints administrativos. O terminal inicia, consulta e
+interrompe Runs; a opção 0 encerra o simulador e a API.
+
+```bash
+python3 -m pip install -r requirements-dev.txt
+export SOC_ACTION_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+python3 -m simulator.main --api
+```
+
+A API escuta apenas em 127.0.0.1:8000 (porta alterável com `--port`).
+Para testar em outro terminal, disponibilize o mesmo token localmente sem
+versioná-lo. Não exponha esta API HTTP à rede; TLS e isolamento ficam para
+etapas posteriores.
+
+```bash
+curl -s http://127.0.0.1:8000/health
+curl -s -H "Authorization: Bearer $SOC_ACTION_TOKEN" http://127.0.0.1:8000/run/status
+```
+
+`GET /health` verifica apenas a API. `GET /run/status` retorna status, run_id,
+flow_id (somente enquanto aceita ações) e accepting_actions.
+`POST /run/action` recebe `run_id`, `flow_id` e `answer` (valor JSON), com o
+mesmo token. `accepted` indica processamento, não acerto: `action: stay`
+não modifica o cenário; `transition_requested` solicita transição e
+`run_completed` solicita conclusão. O cenário SSH original continua com
+avaliação manual. Sem `--api`, o terminal funciona sem servidor HTTP.
