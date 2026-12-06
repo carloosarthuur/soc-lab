@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="admin-csrf" content="__ADMIN_CSRF__">
+<title>SOC Lab | Controle central</title>
+<style>
+:root{color-scheme:dark;--bg:#111820;--panel:#1b2530;--line:#354453;--text:#edf3f7;--muted:#a9b9c8;--green:#66d5ad;--red:#ffb0ac}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}main{max-width:1000px;margin:40px auto;padding:0 20px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px}h1{font-size:26px;margin:0;letter-spacing:.04em}h2{font-size:17px;margin:0 0 12px}p{margin:4px 0}.muted,small{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}.stat,section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}.stat strong{display:block;font-size:30px;font-weight:650}.controls{display:flex;gap:10px;align-items:end;flex-wrap:wrap}label{display:grid;gap:5px;flex:1;min-width:200px}button,select{font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#243442;color:var(--text)}button{cursor:pointer}button.primary{background:#66d5ad;color:#102720;border-color:#66d5ad;font-weight:700}button.danger{color:var(--red)}button:disabled,select:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,select:focus-visible{outline:3px solid #89baff;outline-offset:3px}section{margin-bottom:18px}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:13px 9px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500;font-size:13px}tr:last-child td{border-bottom:0}.online{color:var(--green)}.offline{color:var(--red)}#message{min-height:26px;margin:12px 0;overflow-wrap:anywhere}#connection{font-size:13px}footer{font-size:13px;color:var(--muted)}@media(max-width:600px){main{margin:18px auto}.stat{padding:12px}.stat strong{font-size:24px}.controls button{flex:1}h1{font-size:22px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>SOC LAB</h1><p class="muted">Controle administrativo central</p></div><span id="connection" role="status">Conectando…</span></header>
+<div class="stats"><div class="stat">Equipes<strong id="total">—</strong></div><div class="stat">Em execução<strong id="running">—</strong></div><div class="stat">Finalizadas<strong id="completed">—</strong></div></div>
+<section aria-labelledby="round-title"><h2 id="round-title">Controle da rodada</h2><div class="controls"><label>Cenário<select id="scenario" disabled></select></label><button id="start" class="primary" disabled>Iniciar rodada</button><button id="stop" class="danger" disabled>Interromper todas</button></div><p id="message" role="status"></p></section>
+<section aria-labelledby="teams-title"><h2 id="teams-title">Monitoramento das equipes</h2><div class="scroll"><table><thead><tr><th>Equipe</th><th>API</th><th>Run</th><th>Fluxo atual</th><th>Ação técnica</th></tr></thead><tbody id="teams"></tbody></table></div></section>
+<footer>Atualização automática a cada 2 segundos. O estado da API indica a thread HTTP, não a saúde da stack Elastic. Reinícios apenas por problema técnico. Para encerrar o administrador, use Ctrl+C no terminal.</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), csrf=document.querySelector('meta[name="admin-csrf"]').content;
+let busy=false, polling=false, revision=0, online=false, state=null;
+const labels={idle:'Aguardando',running:'Executando',completed:'Finalizada',stopped:'Interrompida',error:'Falha',failed:'Falha'};
+async function request(path,body){
+ const opts={cache:'no-store',signal:AbortSignal.timeout(body===undefined?5000:60000)};
+ if(body!==undefined) Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json','X-Admin-CSRF':csrf},body:JSON.stringify(body)});
+ const r=await fetch(path,opts); if(!r.ok){let data;try{data=await r.json()}catch{};throw new Error(typeof data?.detail==='string'?data.detail:`HTTP ${r.status}`)}return r.json();
+}
+function controls(){
+ const rows=Object.values(state?.teams??{}), active=rows.some(s=>s.status==='running');
+ $('start').disabled=busy||!online||!rows.length||active||rows.some(s=>!s.api_online)||!$('scenario').value;
+ $('scenario').disabled=busy||!online||active;
+ $('stop').disabled=busy||!online||!active;
+ document.querySelectorAll('button[data-team]').forEach(b=>{b.disabled=busy||!online||!state?.restartable.includes(b.dataset.team)||!state?.teams[b.dataset.team]?.api_online});
+}
+function render(data){
+ const changed=JSON.stringify(state)!==JSON.stringify(data);state=data;online=true;$('connection').textContent='Painel conectado';$('connection').className='online';
+ const rows=Object.entries(data.teams);$('total').textContent=rows.length;$('running').textContent=rows.filter(([,s])=>s.status==='running').length;$('completed').textContent=rows.filter(([,s])=>s.status==='completed').length;
+ const select=$('scenario'), previous=select.value; if(!select.options.length){for(const s of data.scenarios){const o=document.createElement('option');o.value=s.id;o.textContent=s.name;select.append(o)}if(previous)select.value=previous;}
+ if(!changed){controls();return} const focused=document.activeElement?.dataset?.team;const tbody=$('teams');tbody.replaceChildren();
+ for(const [n,s] of rows){const tr=document.createElement('tr');for(const value of [`Equipe ${n}`,s.api_online?'Online':'Offline',labels[s.status]??s.status,s.flow_id??'—']){const td=document.createElement('td');td.textContent=value;tr.append(td)}tr.children[1].className=s.api_online?'online':'offline';tr.children[2].title=s.run_id??'';
+ const td=document.createElement('td'), b=document.createElement('button');b.textContent='Reiniciar';b.dataset.team=n;b.onclick=()=>{if(confirm(`Reiniciar a Run da equipe ${n} por problema técnico? Uma nova Run será criada.`))command(`/admin/restart/${encodeURIComponent(n)}`,{confirmed:true},`Equipe ${n} reiniciada.`)};td.append(b);tr.append(td);tbody.append(tr)}controls();if(focused)document.querySelector(`button[data-team="${focused}"]`)?.focus();
+}
+function disconnected(error){online=false;$('connection').textContent='Sem conexão — dados anteriores';$('connection').className='offline';$('message').textContent=error.message;controls()}
+async function refresh(){if(busy||polling)return;polling=true;const current=revision;try{const data=await request('/admin/status');if(!busy&&current===revision)render(data)}catch(e){if(!busy&&current===revision)disconnected(e)}finally{polling=false}}
+async function command(path,body,message){if(busy||!online)return;busy=true;revision++;controls();$('message').textContent='Executando comando…';try{render(await request(path,body));$('message').textContent=message}catch(e){$('message').textContent=`Comando não confirmado: ${e.message}. Consulte o estado antes de repetir.`;try{render(await request('/admin/status'))}catch(err){disconnected(err)}}finally{busy=false;controls()}}
+$('start').onclick=()=>command('/admin/start',{scenario:$('scenario').value},'Rodada iniciada.');
+$('stop').onclick=()=>{if(confirm('Interromper todas as Runs? As APIs permanecerão ativas.'))command('/admin/stop',{confirmed:true},'Runs interrompidas.')};$('scenario').onchange=controls;
+refresh();setInterval(refresh,2000);
+</script></body></html>
