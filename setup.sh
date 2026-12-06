@@ -18,7 +18,6 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-ES_URL="http://localhost:9200"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
 
@@ -137,6 +136,15 @@ if [ ! -f .env ]; then
 fi
 chmod 600 .env
 
+# ---------------------------------------------------------------- configuração da instância
+ELASTIC_PORT="$(env_get ELASTIC_PORT)"
+KIBANA_PORT="$(env_get KIBANA_PORT)"
+
+ELASTIC_PORT="${ELASTIC_PORT:-9200}"
+KIBANA_PORT="${KIBANA_PORT:-5601}"
+
+ES_URL="http://127.0.0.1:${ELASTIC_PORT}"
+
 # ---------------------------------------------------------------- token da API
 SOC_ACTION_TOKEN="$(env_get SOC_ACTION_TOKEN)"
 
@@ -227,5 +235,5 @@ fi
 
 echo
 info "Pronto."
-echo "    Kibana: http://localhost:5601 (pode levar 1 a 2 minutos para ficar disponível)"
+echo "    Kibana: http://localhost:${KIBANA_PORT} (pode levar 1 a 2 minutos para ficar disponível)"
 echo "    Usuário: elastic | Senha: valor de ELASTIC_PASSWORD no arquivo .env"

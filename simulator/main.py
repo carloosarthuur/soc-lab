@@ -43,7 +43,10 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--api", action="store_true", help="Ativa a API local de participante")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+    "--port",
+    type=int,
+    default=os.environ.get("SOC_API_PORT", "8000"))
     args = parser.parse_args()
     manager = RunManager()
     server = worker = None

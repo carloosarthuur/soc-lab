@@ -1,38 +1,35 @@
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
-    container_name: soc-elasticsearch
     environment:
       - discovery.type=single-node
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
       - xpack.security.enabled=true
       - xpack.security.http.ssl.enabled=false
       - xpack.security.transport.ssl.enabled=false
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - ES_JAVA_OPTS=-Xms${ES_HEAP:-1g} -Xmx${ES_HEAP:-1g}
     ports:
-      - "127.0.0.1:9200:9200"
+      - "127.0.0.1:${ELASTIC_PORT:-9200}:9200"
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
-    mem_limit: 2g
+    mem_limit: ${ELASTIC_MEMORY:-2g}
     restart: unless-stopped
 
   kibana:
     image: docker.elastic.co/kibana/kibana:9.5.6
-    container_name: soc-kibana
     depends_on:
       - elasticsearch
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - ELASTICSEARCH_SERVICEACCOUNTTOKEN=${KIBANA_SERVICE_TOKEN}
-      - NODE_OPTIONS=--max-old-space-size=768
+      - NODE_OPTIONS=--max-old-space-size=${KIBANA_HEAP:-768}
     ports:
-      - "127.0.0.1:5601:5601"
-    mem_limit: 1500m
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    mem_limit: ${KIBANA_MEMORY:-1500m}
     restart: unless-stopped
 
   filebeat:
     image: docker.elastic.co/beats/filebeat:9.5.6
-    container_name: soc-filebeat
     user: root
     command: ["--strict.perms=false"]
     depends_on:
@@ -43,7 +40,7 @@ services:
       - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
       - ./events:/usr/share/filebeat/events:ro
       - filebeat_data:/usr/share/filebeat/data
-    mem_limit: 300m
+    mem_limit: ${FILEBEAT_MEMORY:-300m}
     restart: unless-stopped
 
 volumes:
