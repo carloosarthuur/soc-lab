@@ -249,6 +249,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 5. subir o restante
+python3 "$root/simulator/access_setup.py" keys "${team:-legacy}"
 if [ "$CHANGED" -eq 1 ]; then
   info "Credenciais novas gravadas no .env (cópia anterior em .env.bak)."
   info "Recriando Kibana e Filebeat com as novas credenciais..."

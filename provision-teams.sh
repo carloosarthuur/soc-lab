@@ -114,6 +114,7 @@ PY
     done
     (( ready )) || die "Kibana da equipe $team não ficou disponível. Consulte os logs; dados preservados."
     echo "[OK] Kibana da equipe $team disponível."
+    python3 "$root/simulator/access_setup.py" participant "$team"
   done
 fi
 printf '\n%-8s %-15s %-12s %-12s\n' Equipe Elasticsearch Kibana API
