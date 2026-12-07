@@ -50,6 +50,7 @@ def create_admin_app(admin, scenarios, port=8080):
 
     def snapshot():
         return {'teams': admin.status(), 'restartable': sorted(admin.restartable),
+                'cleanup_pending': admin.pending_cleanup(),
                 'scenarios': [{'id': key, 'name': s.name} for key, s in scenarios.items()]}
 
     def perform(operation):
@@ -89,6 +90,17 @@ def create_admin_app(admin, scenarios, port=8080):
         if team not in admin.teams:
             raise HTTPException(404, 'Equipe não encontrada.')
         return perform(lambda: admin.restart_team(team))
+
+    @app.post('/admin/clear-events')
+    def clear_events(body: ConfirmRequest):
+        if not body.confirmed:
+            raise HTTPException(400, 'Confirmação necessária.')
+        with guard:
+            try:
+                results = admin.clear_events()
+            except (ValueError, RuntimeError, OSError) as error:
+                raise HTTPException(409, str(error)) from error
+            return dict(snapshot(), cleanup_results=results)
 
     return app
 

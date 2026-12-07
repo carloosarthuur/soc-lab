@@ -54,3 +54,17 @@ O painel possui endpoints administrativos **separados**, vinculados somente a
 requisições cruzadas de navegador. Não há login: qualquer usuário local com
 acesso ao painel pode administrá-lo. Não publique essa porta na LAN nem use
 proxy/túnel para expô-la. Os tokens das equipes não são enviados ao painel.
+
+### Limpeza manual de eventos
+
+No painel, em Manutenção do ambiente, use **Limpar eventos de todas as equipes**.
+O comando exige confirmação e ausência de Runs ativas. Atua somente nas equipes
+selecionadas pelo administrador, remove arquivos JSONL, reinicia o registro de
+leitura do Filebeat e remove documentos de `soc-events-*`, sem apagar índices,
+volumes ou históricos. Se falhar, `.cleanup-pending` impede início e reinício
+até repetir a limpeza com sucesso. Alertas derivados em índices de segurança
+não são apagados por este comando. Não execute outros simuladores ou comandos
+Docker de manutenção concorrentes. A limpeza é irreversível.
+O menu de terminal do controlador central também oferece a opção 5 para limpar.
+Se houver falha, o Filebeat da equipe afetada poderá permanecer parado até uma
+nova tentativa bem-sucedida. Não use o simulador individual durante essa pendência.

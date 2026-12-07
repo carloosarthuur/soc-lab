@@ -13,6 +13,7 @@
 <header><div><h1>SOC LAB</h1><p class="muted">Controle administrativo central</p></div><span id="connection" role="status">Conectando…</span></header>
 <div class="stats"><div class="stat">Equipes<strong id="total">—</strong></div><div class="stat">Em execução<strong id="running">—</strong></div><div class="stat">Finalizadas<strong id="completed">—</strong></div></div>
 <section aria-labelledby="round-title"><h2 id="round-title">Controle da rodada</h2><div class="controls"><label>Cenário<select id="scenario" disabled></select></label><button id="start" class="primary" disabled>Iniciar rodada</button><button id="stop" class="danger" disabled>Interromper todas</button></div><p id="message" role="status"></p></section>
+<section aria-labelledby="maintenance-title"><h2 id="maintenance-title">Manutenção do ambiente</h2><p class="muted">Apaga os eventos das equipes selecionadas, preservando os históricos e configurações. Somente com todas as Runs encerradas.</p><button id="clear" class="danger" disabled>Limpar eventos de todas as equipes</button><p id="cleanup-message" role="status"></p></section>
 <section aria-labelledby="teams-title"><h2 id="teams-title">Monitoramento das equipes</h2><div class="scroll"><table><thead><tr><th>Equipe</th><th>API</th><th>Run</th><th>Fluxo atual</th><th>Ação técnica</th></tr></thead><tbody id="teams"></tbody></table></div></section>
 <footer>Atualização automática a cada 2 segundos. O estado da API indica a thread HTTP, não a saúde da stack Elastic. Reinícios apenas por problema técnico. Para encerrar o administrador, use Ctrl+C no terminal.</footer>
 </main>
@@ -22,18 +23,21 @@ const $=id=>document.getElementById(id), csrf=document.querySelector('meta[name=
 let busy=false, polling=false, revision=0, online=false, state=null;
 const labels={idle:'Aguardando',running:'Executando',completed:'Finalizada',stopped:'Interrompida',error:'Falha',failed:'Falha'};
 async function request(path,body){
- const opts={cache:'no-store',signal:AbortSignal.timeout(body===undefined?5000:60000)};
+ const opts={cache:'no-store',signal:AbortSignal.timeout(body===undefined?5000:path==='/admin/clear-events'?3600000:60000)};
  if(body!==undefined) Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json','X-Admin-CSRF':csrf},body:JSON.stringify(body)});
  const r=await fetch(path,opts); if(!r.ok){let data;try{data=await r.json()}catch{};throw new Error(typeof data?.detail==='string'?data.detail:`HTTP ${r.status}`)}return r.json();
 }
 function controls(){
  const rows=Object.values(state?.teams??{}), active=rows.some(s=>s.status==='running');
- $('start').disabled=busy||!online||!rows.length||active||rows.some(s=>!s.api_online)||!$('scenario').value;
+ const pending=(state?.cleanup_pending??[]).length>0;
+ $('clear').disabled=busy||!online||!rows.length||active;
+ $('start').disabled=pending||busy||!online||!rows.length||active||rows.some(s=>!s.api_online)||!$('scenario').value;
  $('scenario').disabled=busy||!online||active;
  $('stop').disabled=busy||!online||!active;
- document.querySelectorAll('button[data-team]').forEach(b=>{b.disabled=busy||!online||!state?.restartable.includes(b.dataset.team)||!state?.teams[b.dataset.team]?.api_online});
+ document.querySelectorAll('button[data-team]').forEach(b=>{b.disabled=pending||busy||!online||!state?.restartable.includes(b.dataset.team)||!state?.teams[b.dataset.team]?.api_online});
 }
 function render(data){
+ if(data.cleanup_pending?.length && !$('cleanup-message').textContent) $('cleanup-message').textContent='Limpeza pendente: '+data.cleanup_pending.join(', ');
  const changed=JSON.stringify(state)!==JSON.stringify(data);state=data;online=true;$('connection').textContent='Painel conectado';$('connection').className='online';
  const rows=Object.entries(data.teams);$('total').textContent=rows.length;$('running').textContent=rows.filter(([,s])=>s.status==='running').length;$('completed').textContent=rows.filter(([,s])=>s.status==='completed').length;
  const select=$('scenario'), previous=select.value; if(!select.options.length){for(const s of data.scenarios){const o=document.createElement('option');o.value=s.id;o.textContent=s.name;select.append(o)}if(previous)select.value=previous;}
@@ -46,5 +50,6 @@ async function refresh(){if(busy||polling)return;polling=true;const current=revi
 async function command(path,body,message){if(busy||!online)return;busy=true;revision++;controls();$('message').textContent='Executando comando…';try{render(await request(path,body));$('message').textContent=message}catch(e){$('message').textContent=`Comando não confirmado: ${e.message}. Consulte o estado antes de repetir.`;try{render(await request('/admin/status'))}catch(err){disconnected(err)}}finally{busy=false;controls()}}
 $('start').onclick=()=>command('/admin/start',{scenario:$('scenario').value},'Rodada iniciada.');
 $('stop').onclick=()=>{if(confirm('Interromper todas as Runs? As APIs permanecerão ativas.'))command('/admin/stop',{confirmed:true},'Runs interrompidas.')};$('scenario').onchange=controls;
+$('clear').onclick=async()=>{if(busy||!online||!confirm('Apagar definitivamente os eventos de TODAS as equipes selecionadas? Os históricos serão preservados.'))return;busy=true;revision++;controls();$('cleanup-message').textContent='Limpeza em andamento…';try{const data=await request('/admin/clear-events',{confirmed:true});const results=data.cleanup_results;delete data.cleanup_results;render(data);$('cleanup-message').textContent=Object.entries(results).map(([n,r])=>`Equipe ${n}: ${r.ok?`OK (${r.deleted} documentos removidos)`:r.error}`).join(' | ')}catch(e){$('cleanup-message').textContent=`Limpeza não confirmada: ${e.message}. Consulte o estado e repita se necessário.`;try{render(await request('/admin/status'))}catch(err){disconnected(err)}}finally{busy=false;controls()}};
 refresh();setInterval(refresh,2000);
 </script></body></html>

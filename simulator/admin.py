@@ -11,6 +11,7 @@ import time
 import uvicorn
 
 from simulator.api import create_app
+from simulator.event_cleanup import clean_team, cleanup_pending
 from simulator.core.run_manager import RunManager
 from simulator.instance_config import InstanceConfig, ROOT, instance_lock
 from simulator.scenarios.brute_force import SCENARIO as BRUTE_FORCE
@@ -98,7 +99,34 @@ class Admin:
         return {n: dict(t.manager.get_public_status(), api_online=t.worker.is_alive() and t.server.started)
                 for n, t in self.teams.items()}
 
+    def pending_cleanup(self):
+        return [n for n in self.teams if cleanup_pending(self.root, n).exists()]
+
+    def require_clean_state(self):
+        if self.pending_cleanup():
+            raise RuntimeError("Limpeza pendente. Repita a limpeza antes de iniciar ou reiniciar Runs.")
+
+    def clear_events(self):
+        if any(t.manager.get_status() == "running" for t in self.teams.values()):
+            raise RuntimeError("Encerre todas as Runs antes de limpar os eventos.")
+        for t in self.teams.values():
+            t.manager.wait()
+        self.restartable.clear()
+        # Mark all teams before the first destructive operation; persist on failure.
+        for n in self.teams:
+            cleanup_pending(self.root, n).touch(mode=0o600)
+        results = {}
+        for n in self.teams:
+            try:
+                deleted = clean_team(self.root, n)
+                cleanup_pending(self.root, n).unlink()
+                results[n] = {"ok": True, "deleted": deleted}
+            except (RuntimeError, OSError, ValueError) as error:
+                results[n] = {"ok": False, "error": str(error)}
+        return results
+
     def start_round(self, scenario):
+        self.require_clean_state()
         # Não iniciar parcialmente uma rodada se já houver uma Run em execução.
         for n, t in self.teams.items():
             if not t.worker.is_alive() or not t.server.started:
@@ -129,6 +157,7 @@ class Admin:
         self.restartable.clear()
 
     def restart_team(self, number):
+        self.require_clean_state()
         if number not in self.restartable:
             raise ValueError("Nenhuma rodada disponível para reiniciar esta equipe.")
         t = self.teams[number]
@@ -147,6 +176,7 @@ def menu(admin):
         print("2. Consultar estado das equipes")
         print("3. Interromper todas as Runs")
         print("4. Reiniciar Run de uma equipe (problema técnico)")
+        print("5. Limpar eventos de todas as equipes")
         print("0. Sair")
         option = input("Escolha: ").strip()
         try:
@@ -172,6 +202,10 @@ def menu(admin):
                 if input("Confirma reinício técnico? Digite SIM: ").strip() == "SIM":
                     admin.restart_team(number)
                     print(f"Nova Run iniciada na equipe {number}.")
+            elif option == "5":
+                if input("Apagar definitivamente os eventos? Digite SIM: ").strip() == "SIM":
+                    for n, result in admin.clear_events().items():
+                        print(f"Equipe {n}: {result}")
             else:
                 print("Opção inválida.")
         except (ValueError, RuntimeError, OSError) as error:

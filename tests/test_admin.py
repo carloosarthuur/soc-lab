@@ -102,3 +102,33 @@ def test_port_conflict_releases_locks(local_teams):
     for config in configs.values():
         with instance_lock(config.directory):
             pass
+
+
+def test_cleanup_pending_blocks_rounds_and_can_retry(local_teams, monkeypatch):
+    root, configs = local_teams
+    calls = []
+    def clean(root, n):
+        calls.append(n)
+        if n == '02' and calls.count(n) == 1:
+            raise RuntimeError('test failure')
+        return 4
+    monkeypatch.setattr('simulator.admin.clean_team', clean)
+    with Admin(['01', '02'], root=root) as admin:
+        admin.start_round(SCENARIO)
+        with pytest.raises(RuntimeError):
+            admin.clear_events()
+        assert not calls
+        admin.stop_all()
+        result = admin.clear_events()
+        assert result['01']['ok'] and not result['02']['ok']
+        assert admin.pending_cleanup() == ['02']
+        with pytest.raises(RuntimeError):
+            admin.start_round(SCENARIO)
+        with pytest.raises(RuntimeError):
+            admin.restart_team('01')
+    with Admin(['01', '02'], root=root) as admin:
+        assert admin.pending_cleanup() == ['02']
+        assert all(r['ok'] for r in admin.clear_events().values())
+        assert not admin.pending_cleanup()
+        admin.start_round(SCENARIO)
+        assert all(s['status'] == 'running' for s in admin.status().values())

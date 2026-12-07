@@ -17,6 +17,15 @@ class Controller:
         return {n: {'status': status, 'api_online': True, 'run_id': None,
                     'flow_id': None} for n, status in self.states.items()}
 
+    def pending_cleanup(self):
+        return []
+
+    def clear_events(self):
+        if "running" in self.states.values():
+            raise RuntimeError("Rodada ativa.")
+        self.calls.append(("clear",))
+        return {n: {"ok": True, "deleted": 1} for n in self.teams}
+
     def start_round(self, scenario):
         if 'running' in self.states.values():
             raise RuntimeError('Rodada ativa.')
@@ -69,3 +78,16 @@ def test_panel_rejects_cross_origin_and_missing_token():
         assert c.post('/admin/start', json={'scenario': '4'}, headers=h).status_code == 403
     assert c.get('/docs').status_code == 404
     assert admin.calls == []
+
+
+def test_clear_events_requires_confirmation_and_idle():
+    admin, c, headers = client()
+    assert c.post('/admin/clear-events', json={'confirmed': True}).status_code == 403
+    assert c.post('/admin/clear-events', json={'confirmed': False}, headers=headers).status_code == 400
+    admin.states['01'] = 'running'
+    assert c.post('/admin/clear-events', json={'confirmed': True}, headers=headers).status_code == 409
+    admin.states['01'] = 'completed'
+    result = c.post('/admin/clear-events', json={'confirmed': True}, headers=headers)
+    assert result.status_code == 200
+    assert result.json()['cleanup_results']['01']['deleted'] == 1
+    assert admin.calls == [('clear',)]
