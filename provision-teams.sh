@@ -9,6 +9,10 @@ usage() { echo 'Uso: bash setup.sh --teams N [--prepare-only|--force]'; }
 count="${1:-}"
 [[ "$count" =~ ^[1-9][0-9]?$ ]] || { usage; exit 1; }
 shift
+if [[ "${1:-}" == --lan ]]; then
+  shift
+  exec python3 "$root/simulator/lan_access.py" --teams "$count" "$@"
+fi
 prepare=0
 force=0
 if [[ "${1:-}" == --prepare-only ]]; then prepare=1; shift; elif [[ "${1:-}" == --force ]]; then force=1; shift; fi
