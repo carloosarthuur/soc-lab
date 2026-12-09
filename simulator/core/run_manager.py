@@ -2,7 +2,7 @@ from simulator.core.evaluator import Evaluator
 from simulator.services.run_repository import load_runs, save_runs
 from simulator.core.scenario import SimulationScenario
 from simulator.core.flow_controller import FlowController
-from simulator.core.engine import run_flow
+from simulator.core.engine import run_flow, event_timestamp
 
 from functools import partial
 from pathlib import Path
@@ -10,6 +10,7 @@ from simulator.services.event_writer import write_event
 from threading import Event, Thread, Lock
 from datetime import datetime, timezone
 from uuid import uuid4
+from time import monotonic
 
 
 def current_timestamp():
@@ -45,6 +46,8 @@ class RunManager:
         self.flow_controller = None
         self.flow_started_event = None
         self.flow_finished_event = None
+        self._group_deadlines = {}
+        self._flow_deadline = None
 
     def start(self, scenario: SimulationScenario):
         """Inicia uma nova execução."""
@@ -58,6 +61,19 @@ class RunManager:
                     "A execução anterior ainda não terminou."
                 )
 
+            started_at = current_timestamp()
+            run_started_at = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+            # Valida configurações antes de iniciar a Run ou gravar qualquer evento.
+            group_durations = {}
+            for flow in scenario.flows:
+                if flow.timeout_group is not None:
+                    duration = group_durations.setdefault(flow.timeout_group, flow.timeout_seconds)
+                    if duration != flow.timeout_seconds:
+                        raise ValueError(f"Durações diferentes no grupo {flow.timeout_group}.")
+                for occurrence in flow.events:
+                    if isinstance(occurrence, dict) and "timestamp_offset" in occurrence:
+                        event_timestamp(occurrence, run_started_at)
+
             self.flow_controller = FlowController(
                 run_id=f"run-{uuid4().hex[:8]}",
                 flows=scenario.flows,
@@ -69,12 +85,14 @@ class RunManager:
             self.flow_started_event = Event()
             self.flow_finished_event = Event()
             self.status = "running"
+            self._group_deadlines = {}
+            self._flow_deadline = None
 
             self.run_info = {
                 "run_id": self.flow_controller.run_id,
                 "scenario_id": scenario.id,
                 "status": "running",
-                "started_at": current_timestamp(),
+                "started_at": started_at,
                 "finished_at": None
             }
 
@@ -144,6 +162,9 @@ class RunManager:
                     "reason": "flow_not_started"
                 }
 
+            if self._deadline_expired():
+                return {"accepted": False, "reason": "flow_timeout"}
+
             if (
                 self.flow_finished_event is None
                 or self.flow_finished_event.is_set()
@@ -166,6 +187,9 @@ class RunManager:
                     "reason": "manual_evaluation_required"
                 }
 
+            if self._deadline_expired():
+                return {"accepted": False, "reason": "flow_timeout"}
+
             response = self.flow_controller.handle_result(
                 run_id,
                 flow_id,
@@ -180,10 +204,15 @@ class RunManager:
 
             return response
 
+    def _deadline_expired(self):
+        """Chamado sob o lock; o relógio monotônico é imune a ajustes de data/hora."""
+        return self._flow_deadline is not None and monotonic() >= self._flow_deadline
+
     def _execute(self):
         """Coordena a execução dos fluxos da run."""
 
         try:
+            run_started_at = datetime.fromisoformat(self.run_info["started_at"].replace("Z", "+00:00"))
             while True:
                 with self.lock:
                     if self.stop_event.is_set():
@@ -196,13 +225,24 @@ class RunManager:
                     flow_stop_event = self.flow_controller.get_flow_stop_event()
                     flow_started_event = self.flow_started_event
                     flow_finished_event = self.flow_finished_event
+                    if flow.timeout_group is None:
+                        self._flow_deadline = None
+                    else:
+                        # Primeira entrada inicia o prazo. Reentradas nunca o renovam.
+                        self._flow_deadline = self._group_deadlines.setdefault(
+                            flow.timeout_group, monotonic() + flow.timeout_seconds)
+                    deadline = self._flow_deadline
 
                 args = (flow, self.stop_event, flow_stop_event, self.lock,
                         flow_started_event, flow_finished_event)
-                if self._event_sink is None:
-                    execution_result = run_flow(*args)
-                else:
-                    execution_result = run_flow(*args, event_sink=self._event_sink)
+                kwargs = {}
+                if self._event_sink is not None:
+                    kwargs["event_sink"] = self._event_sink
+                if any("timestamp_offset" in occurrence for occurrence in flow.events):
+                    kwargs["run_started_at"] = run_started_at
+                if deadline is not None:
+                    kwargs["deadline"] = deadline
+                execution_result = run_flow(*args, **kwargs)
 
                 with self.lock:
                     if self.stop_event.is_set() or execution_result == "stopped":
@@ -229,6 +269,7 @@ class RunManager:
                         raise RuntimeError("Não foi possível avançar o fluxo.")
                     self.flow_started_event = Event()
                     self.flow_finished_event = Event()
+                    self._flow_deadline = None
 
         except Exception as error:
             with self.lock:
@@ -289,6 +330,7 @@ class RunManager:
                 and not self.stop_event.is_set()
                 and self.flow_started_event.is_set()
                 and not self.flow_finished_event.is_set()
+                and not self._deadline_expired()
                 and controller.pending_flow_id is None
             )
             return {

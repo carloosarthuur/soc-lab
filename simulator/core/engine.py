@@ -1,6 +1,9 @@
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from math import isfinite
+from time import monotonic
 
+from simulator.core.event_fields import add_event_fields
 from simulator.services.event_writer import write_event
 
 
@@ -28,17 +31,33 @@ def _default_message(action, outcome, user, source_ip):
     return f"{action} {outcome} for user {user} from {source_ip}"
 
 
-def create_event(data):
+def event_timestamp(data, run_started_at=None):
+    """Resolve o horário do evento; offsets são relativos ao início da Run."""
+    if "timestamp_offset" not in data:
+        instant = datetime.now(timezone.utc)
+    else:
+        offset = data["timestamp_offset"]
+        if (isinstance(offset, bool) or not isinstance(offset, (int, float))
+                or (isinstance(offset, float) and not isfinite(offset)) or offset > 0):
+            raise ValueError("timestamp_offset deve ser um número finito não positivo, em segundos.")
+        if not isinstance(run_started_at, datetime) or run_started_at.utcoffset() is None:
+            raise ValueError("timestamp_offset exige o horário de início da Run com fuso horário.")
+        try:
+            instant = run_started_at.astimezone(timezone.utc) + timedelta(seconds=offset)
+        except (ValueError, OverflowError) as error:
+            raise ValueError("timestamp_offset fora do intervalo de datas suportado.") from error
+    return instant.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def create_event(data, *, run_started_at=None):
     """Converte um acontecimento em um evento ECS.
 
     Campos obrigatórios: outcome, source_ip, user.
     Campos opcionais (padrão = comportamento SSH original): host, action,
-    dataset, provider, category, type, message.
+    dataset, provider, category, type, message, timestamp_offset, fields.
     """
 
-    timestamp = datetime.now(timezone.utc).isoformat(
-        timespec="milliseconds"
-    ).replace("+00:00", "Z")
+    timestamp = event_timestamp(data, run_started_at)
 
     action = data.get("action", DEFAULT_ACTION)
 
@@ -46,7 +65,7 @@ def create_event(data):
         action, data["outcome"], data["user"], data["source_ip"]
     )
 
-    return {
+    event = {
         "@timestamp": timestamp,
         "ecs": {
             "version": "8.17.0"
@@ -71,6 +90,7 @@ def create_event(data):
         },
         "message": message
     }
+    return add_event_fields(event, data.get("fields", {}))
 
 
 def run_flow(
@@ -80,7 +100,10 @@ def run_flow(
     lock,
     flow_started_event,
     flow_finished_event,
-    event_sink=None
+    event_sink=None,
+    *,
+    run_started_at=None,
+    deadline=None
 ):
     """Executa os eventos de um fluxo com interrupção controlada."""
 
@@ -90,10 +113,10 @@ def run_flow(
     # O início e a conclusão de um fluxo vazio são sinalizados sob o lock.
     with lock:
         flow_started_event.set()
-        if not flow.events:
+        if not flow.events and deadline is None:
             flow_finished_event.set()
 
-    if not flow.events:
+    if not flow.events and deadline is None:
         print(f"Fluxo finalizado: {flow.id}")
         return "completed"
 
@@ -108,6 +131,8 @@ def run_flow(
             return "interrupted"
 
         delay = occurrence["delay"]
+        if deadline is not None:
+            delay = min(delay, max(0, deadline - monotonic()))
 
         if flow_stop_event.wait(delay):
             if run_stop_event.is_set():
@@ -127,12 +152,21 @@ def run_flow(
                 print("Fluxo interrompido por transição.")
                 return "interrupted"
 
-            event = create_event(occurrence)
+            # Um evento atrasado não pode ser emitido depois do prazo.
+            if deadline is not None and monotonic() >= deadline:
+                flow_finished_event.set()
+                print(f"Prazo encerrado: {flow.id}")
+                return "completed"
+
+            if "timestamp_offset" in occurrence:
+                event = create_event(occurrence, run_started_at=run_started_at)
+            else:
+                event = create_event(occurrence)
             (event_sink if event_sink is not None else write_event)(event)
 
             # O último evento e a conclusão são registrados
             # dentro do mesmo bloqueio.
-            if index == len(flow.events) - 1:
+            if index == len(flow.events) - 1 and deadline is None:
                 flow_finished_event.set()
 
         print(
@@ -140,6 +174,17 @@ def run_flow(
             f"{occurrence['user']} - "
             f"{occurrence['outcome']}"
         )
+
+    # Grupos têm prazo explícito: terminar os eventos não fecha a janela.
+    if deadline is not None:
+        flow_stop_event.wait(max(0, deadline - monotonic()))
+        with lock:
+            if run_stop_event.is_set():
+                return "stopped"
+            if flow_stop_event.is_set():
+                return "interrupted"
+            flow_finished_event.set()
+        print(f"Prazo encerrado: {flow.id}")
 
     print(f"Fluxo finalizado: {flow.id}")
 

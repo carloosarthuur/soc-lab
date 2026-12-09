@@ -204,6 +204,10 @@ for _ in $(seq 1 60); do
 done
 [ "$ready" -eq 1 ] || die "o Elasticsearch não respondeu a tempo. Consulte os logs do Elasticsearch da instância."
 
+# Install the event mappings before Filebeat can create new indices.
+info "Instalando e verificando o template ECS do SOC Lab..."
+PYTHONPATH="$root" python3 -m simulator.index_setup "${team:-legacy}"
+
 # ---------------------------------------------------------------- 4. credenciais
 CHANGED=0
 

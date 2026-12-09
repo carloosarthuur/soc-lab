@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from threading import TIMEOUT_MAX
 
 from simulator.core.evaluator import validate_answer_routes
 
@@ -11,6 +12,8 @@ class SimulationFlow:
     events: list[dict]
     evaluation: dict = field(default_factory=dict)
     transitions: dict[str, str | None] = field(default_factory=dict)
+    timeout_group: str | None = None
+    timeout_seconds: float | None = None
 
     def __post_init__(self):
         if not self.id.strip():
@@ -34,3 +37,13 @@ class SimulationFlow:
                     raise ValueError("Destino de transição inválido.")
 
         validate_answer_routes(self.evaluation, self.transitions)
+
+        # Sem grupo, preserva o timeout tradicional ao final dos eventos.
+        if self.timeout_group is None and self.timeout_seconds is None:
+            return
+        if not isinstance(self.timeout_group, str) or not self.timeout_group.strip():
+            raise ValueError("Informe timeout_group ao configurar um prazo compartilhado.")
+        seconds = self.timeout_seconds
+        if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+                or not 0 < seconds <= TIMEOUT_MAX):
+            raise ValueError("timeout_seconds deve ser um número positivo e finito.")
