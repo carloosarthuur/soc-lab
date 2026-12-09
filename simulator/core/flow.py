@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from simulator.core.evaluator import validate_answer_routes
+
 
 @dataclass
 class SimulationFlow:
@@ -30,3 +32,5 @@ class SimulationFlow:
             if destination is not None:
                 if not isinstance(destination, str) or not destination.strip():
                     raise ValueError("Destino de transição inválido.")
+
+        validate_answer_routes(self.evaluation, self.transitions)
